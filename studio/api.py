@@ -1,5 +1,4 @@
 import hashlib
-import json
 import hmac
 import os
 import re
@@ -13,6 +12,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from .campaigns import enqueue_render
 from .db import engine
 from .jobs import enqueue_discovery, render_queue
 from .profiles import profile_map, public_profiles
@@ -130,10 +130,14 @@ def studio(profile: str | None = None):
             FROM publications p JOIN jobs j ON j.id=p.job_id WHERE j.profile=:profile
             ORDER BY p.created_at DESC LIMIT 200
         """), {"profile": profile}).mappings()
+        automation = conn.execute(text("""
+            SELECT enabled, next_run, status FROM campaign_automation WHERE profile=:profile
+        """), {"profile": profile}).mappings().first()
         fallback = {"data": {"tools": [], "languages": selected.get("languages", [])}, "updated_at": None}
         return {"profiles": available, "profile": profile, "catalog": dict(snapshot) if snapshot else fallback,
                 "jobs": [dict(job) for job in jobs], "publish_platforms": publish_platforms,
-                "publications": [dict(publication) for publication in publications]}
+                "publications": [dict(publication) for publication in publications],
+                "automation": dict(automation) if automation else None}
 
 
 @app.post("/api/discovery", status_code=202, dependencies=[Depends(protect)])
@@ -166,15 +170,7 @@ def content(data: Content):
             if not tool or data.locale not in tool["variants"]:
                 raise HTTPException(422, "Select a discovered tool and locale")
             url = tool["variants"][data.locale]
-        branding = {key: profile[key] for key in ("name", "website", "accent", "youtube", "tts_provider", "tts_voice", "voice_style") if key in profile}
-        item_id, job_id = uuid4(), uuid4()
-        conn.execute(text("""
-            INSERT INTO content (id, slug, locale, url, title, description, cta, script, format, recipe, profile, branding)
-            VALUES (:id,:slug,:locale,:url,:title,:description,:cta,:script,:format,:recipe,:profile,CAST(:branding AS jsonb))
-        """), {**data.model_dump(), "id": item_id, "url": url, "branding": json.dumps(branding), "script": "\n".join(lines)})
-        conn.execute(text("""
-            INSERT INTO jobs (id, content_id, kind, queue, profile) VALUES (:id,:content,'render',:queue,:profile)
-        """), {"id": job_id, "content": item_id, "queue": render_queue, "profile": data.profile})
+        item_id, job_id = enqueue_render(conn, data.model_dump(), profile, url, lines, render_queue)
     return {"id": job_id, "content_id": item_id}
 
 
@@ -198,7 +194,7 @@ def approve(job_id: UUID):
     with engine.begin() as conn:
         result = conn.execute(text("""
             UPDATE jobs SET approved_at=COALESCE(approved_at,now())
-            WHERE id=:id AND kind='render' AND state='succeeded'
+            WHERE id=:id AND kind='render' AND state='succeeded' AND dismissed_at IS NULL
         """), {"id": job_id})
         if not result.rowcount:
             raise HTTPException(409, "A completed render is required for approval")
@@ -399,3 +395,36 @@ def shared_media(job_id: UUID, expiry: int, signature: str = ""):
     if not approved or not file.is_file():
         raise HTTPException(404, "Media unavailable")
     return FileResponse(file, media_type="video/mp4")
+
+
+class AutomationInput(BaseModel):
+    profile: str
+    enabled: bool
+
+
+@app.post("/api/automation", dependencies=[Depends(protect)])
+def update_automation(data: AutomationInput):
+    profile = get_profile(data.profile)
+    if profile["discovery"] == "manual":
+        raise HTTPException(422, "Automatic campaigns need a website catalog")
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO campaign_automation (profile,enabled) VALUES (:profile,:enabled)
+            ON CONFLICT (profile) DO UPDATE SET enabled=excluded.enabled,
+                next_run=now(),status='waiting'
+            WHERE campaign_automation.enabled IS DISTINCT FROM excluded.enabled
+        """), data.model_dump())
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/dismiss", dependencies=[Depends(protect)])
+def dismiss_automatic_campaign(job_id: UUID):
+    with engine.begin() as conn:
+        changed = conn.execute(text("""
+            UPDATE jobs SET dismissed_at=COALESCE(dismissed_at,now())
+            WHERE id=:id AND automated AND state='succeeded' AND approved_at IS NULL
+            RETURNING id
+        """), {"id": job_id}).scalar()
+    if changed is None:
+        raise HTTPException(409, "Only an unapproved automatic render can be dismissed")
+    return {"ok": True}

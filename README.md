@@ -67,3 +67,9 @@ Choose the profile from the **Business or channel** selector. Profiles share the
 - Restore a PostgreSQL dump into a clean compatible instance, restore its paired artifact volume, then start the web and queues. Verify login, a previous approved render, and a new job before switching traffic.
 
 See [provider setup](PROVIDERS.md) and the [delivery and verification report](STATUS.md).
+
+## Automatic campaigns
+
+For a profile with a website, choose **Enable automation** on the Create page. The scheduler checks every 30 seconds, discovers the catalog if needed, and queues the first campaign when a supported page is available. It then queues up to one portrait video per 24 hours for that profile. It uses built-in English, Spanish and Hindi narration, starts with the JPG conversion demo on PDFTool4U, then records page tours. It selects only actual localized pages and skips previously queued automatic tool/language combinations.
+
+The worker produces the same video, captions and graphic as a manual campaign. The agent pauses at three automatic campaigns queued, processing or awaiting review. Approve or dismiss completed videos to free capacity. **Pause automation** stops new queues for that profile. Existing jobs can finish. Automatic campaigns do not submit publications. Brave Search and an LLM key are optional independent integrations.

@@ -28,6 +28,12 @@ Place a JSON file inside the deployment's protected `secrets/` directory and map
 
 Use a numeric GA4 property ID and a Search Console property such as `sc-domain:pdftool4u.com`. The dashboard uses a deliberate three-day data lag and native GA4 sessions, users, and total revenue. Search Console provides clicks, impressions, and actual top queries. Web search returns sources for keyword ideas, manual competitor comparison and backlink prospecting. It does not report keyword volume or verified backlink inventory.
 
+### Brave Search on Docker Compose
+
+Create a key in the [Brave Search API dashboard](https://api-dashboard.search.brave.com/). Save it as `{"api_key":"your-key"}` in `secrets/brave-search.json`. In the selected profile's `credentials` object in `profiles.json`, add `"search": "/run/studio-secrets/brave-search.json"` alongside any existing entries.
+
+In a standard rootful Docker deployment, grant the API container's UID 10001 access with `sudo chgrp 10001 secrets`, `sudo chmod g+x secrets`, `sudo chown 10001:10001 secrets/brave-search.json`, and `sudo chmod 600 secrets/brave-search.json`. Recreate the API with `docker compose --profile local-render up -d --no-deps --force-recreate api`, then run a query in **Research**. Keep the key file out of Git.
+
 ## Publishing
 
 Add the corresponding credential path per profile, for example `"credentials": {"youtube": "/run/studio-secrets/tutorial-youtube.json"}`. Create OAuth credentials and obtain the account's token in the provider's authorized flow, then provision it as a protected file. The app uses separate destination credentials per profile. It does not broker consent or refresh Meta and Pinterest tokens automatically.

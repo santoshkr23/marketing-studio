@@ -75,7 +75,7 @@ export default function Studio() {
   const variants = graphic ? languages.map(locale => [locale, '']) : Object.entries(tool?.variants || {}).sort();
   const running = jobs.filter(job => ['queued', 'running'].includes(job.state)).length;
   const done = jobs.filter(job => job.state === 'succeeded' && job.kind === 'render').length;
-  const readyForReview = jobs.filter(job => job.state === 'succeeded' && job.kind === 'render' && !job.approved_at);
+  const readyForReview = jobs.filter(job => job.state === 'succeeded' && job.kind === 'render' && !job.approved_at && !job.dismissed_at);
   const selectedJob = jobs.find(job => job.id === review);
   const languageNames = new Intl.DisplayNames(['en'], {type: 'language'});
   const set = (key, value) => setForm(previous => ({...previous, [key]: value}));
@@ -119,6 +119,18 @@ export default function Studio() {
             <div className="hero-copy"><h1>Create a campaign</h1><p>{profile.discovery === 'manual' ? 'Produce a branded, narrated video for your channel.' : 'Turn a live website demo into a narrated video for your audience.'}</p></div>
             <div className="hero-art" aria-hidden="true"><div className="orbit"/><div className="frame"><i>▶</i><span/><span/></div><div className="spark">✦</div></div>
           </section>
+          {profile.discovery !== 'manual' && <section className="card automation">
+            <div>
+              <h2>Automatic campaigns</h2>
+              <p>Queue one website video per day for review using built-in English, Spanish or Hindi scripts.</p>
+              {data.automation?.enabled && <small role="status">{data.automation.status}</small>}
+            </div>
+            <button className={data.automation?.enabled ? '' : 'primary'} disabled={busy}
+              onClick={() => act(
+                () => request('/automation', {profile: data.profile, enabled: !data.automation?.enabled}),
+                data.automation?.enabled ? 'Automatic campaigns paused.' : 'Automatic campaigns enabled. Follow the first job in Jobs.',
+              )}>{data.automation?.enabled ? 'Pause automation' : 'Enable automation'}</button>
+          </section>}
           <div className="stats">
             {[[tools.length, 'Discovered tools', '◈'], [languages.length, 'Site languages', '◎'], [running, 'Active jobs', '≋'], [done, 'Rendered videos', '▷']].map(([value, label, glyph]) =>
               <div className="card stat" key={label}><span className="stat-icon" aria-hidden="true">{glyph}</span><div><strong>{value}</strong><small>{label}</small></div></div>)}
@@ -193,7 +205,7 @@ export default function Studio() {
           <h1>{tab === 'Jobs' ? 'Job monitor' : 'Content review'}</h1>
           {(tab === 'Jobs' ? jobs : jobs.filter(job => job.state === 'succeeded' && job.kind === 'render')).map(job =>
             <div key={job.id} className="activity">
-              <div><strong>{job.title || 'Website discovery'}</strong><small>{job.locale && `${languageNames.of(job.locale)} · `}{job.stage || 'Waiting for a worker'} · {job.attempts} attempts{job.approved_at ? ' · Approved' : ''}</small>
+              <div><strong>{job.title || 'Website discovery'}</strong><small>{job.locale && `${languageNames.of(job.locale)} · `}{job.stage || 'Waiting for a worker'} · {job.attempts} attempts{job.automated ? ' · Automatic' : ''}{job.approved_at ? ' · Approved' : ''}{job.dismissed_at ? ' · Dismissed' : ''}</small>
               {job.error && <p className="error">{job.error}</p>}</div>
               <div className="actions"><span className={'status ' + job.state}>{job.state}</span>
                 {job.state === 'failed' && <button disabled={busy} onClick={() => act(() => request(`/jobs/${job.id}/retry`, {}), 'Retry queued.')}>Retry</button>}
@@ -209,8 +221,10 @@ export default function Studio() {
             <p>{selectedJob.description}</p>{profile.youtube && <p>Channel <span>{profile.youtube}</span></p>}<pre>{selectedJob.script}</pre>
             <div className="actions">
               {(selectedJob.recipe === 'graphic' ? ['video', 'captions', 'pin'] : ['video', 'captions', 'recording', 'pin']).map(kind => <a className="button" key={kind} download href={`/api/jobs/${review}/files/${kind}`}>Download {kind}</a>)}
-              {selectedJob.approved_at ? <span className="status succeeded">Approved</span> :
+              {selectedJob.dismissed_at ? <span className="status">Dismissed</span> : selectedJob.approved_at ? <span className="status succeeded">Approved</span> :
                 <button className="primary" disabled={busy} onClick={() => act(() => request(`/jobs/${review}/approve`, {}), 'Video approved for release.')}>Approve video</button>}
+              {selectedJob.automated && !selectedJob.approved_at && !selectedJob.dismissed_at && <button disabled={busy}
+                onClick={() => act(() => request(`/jobs/${review}/dismiss`, {}), 'Campaign dismissed.')}>Dismiss video</button>}
             </div>
             {selectedJob.approved_at && data.publish_platforms.length > 0 && <form className="publish actions" onSubmit={e => {
               e.preventDefault();

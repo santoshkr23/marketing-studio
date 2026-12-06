@@ -87,3 +87,7 @@ dd{margin:0 0 8px;font-size:21px;font-weight:700}
 @media(max-width:670px){.rail nav{grid-template-columns:repeat(auto-fit,minmax(77px,1fr))}}
 
 .publish{margin:15px 0}
+.automation{margin-top:16px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.automation p{margin-bottom:2px}
+.automation button{flex:none}
+@media(max-width:580px){.automation{align-items:flex-start;flex-direction:column}}

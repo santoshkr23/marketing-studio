@@ -24,6 +24,8 @@ app.conf.update(
                   "options": {"queue": render_queue, "expires": 15}},
         "publish": {"task": "studio.publish_one", "schedule": 20.0,
                     "options": {"queue": "control", "expires": 25}},
+        "automatic_campaigns": {"task": "studio.schedule_campaigns", "schedule": 30.0,
+                                "options": {"queue": "control", "expires": 35}},
         "discover": {"task": "studio.schedule_discovery", "schedule": 86400.0,
                      "options": {"queue": "control", "expires": 3600}},
     },
@@ -137,3 +139,12 @@ def publish_one():
         with engine.begin() as conn:
             conn.execute(text("UPDATE publications SET state='succeeded',remote_id=:remote WHERE id=:id"),
                          {"id": row["id"], "remote": str(remote_id)})
+
+
+@app.task(name="studio.schedule_campaigns", time_limit=25)
+def schedule_campaigns():
+    from .automation import plan
+    for key, profile in profile_map().items():
+        if profile["discovery"] != "manual":
+            with engine.begin() as conn:
+                plan(conn, key, profile, render_queue, enqueue_discovery)
