@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -428,3 +429,36 @@ def dismiss_automatic_campaign(job_id: UUID):
     if changed is None:
         raise HTTPException(409, "Only an unapproved automatic render can be dismissed")
     return {"ok": True}
+
+
+class SearchImportInput(BaseModel):
+    profile: str
+    csv: str = Field(min_length=1, max_length=1_000_000)
+
+
+@app.get("/api/search-imports", dependencies=[Depends(protect)])
+def search_import_summary(profile: str):
+    get_profile(profile)
+    with engine.connect() as conn:
+        results = conn.execute(text("""
+            SELECT kind, imported_at, jsonb_array_length(rows) AS row_count
+            FROM search_imports WHERE profile=:profile ORDER BY kind
+        """), {"profile": profile}).mappings().all()
+    return [dict(row) for row in results]
+
+
+@app.post("/api/search-imports", dependencies=[Depends(protect)])
+def import_search_export(data: SearchImportInput):
+    from .search_imports import parse_export
+    get_profile(data.profile)
+    try:
+        kind, rows = parse_export(data.csv)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    with engine.begin() as conn:
+        result = conn.execute(text("""
+            INSERT INTO search_imports (profile,kind,rows) VALUES (:profile,:kind,CAST(:rows AS jsonb))
+            ON CONFLICT (profile,kind) DO UPDATE SET rows=excluded.rows, imported_at=now()
+            RETURNING kind, imported_at, jsonb_array_length(rows) AS row_count
+        """), {"profile": data.profile, "kind": kind, "rows": json.dumps(rows)}).mappings().one()
+    return dict(result)

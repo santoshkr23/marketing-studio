@@ -26,7 +26,12 @@ The web server binds to loopback by default. Terminate HTTPS with the VPS revers
 
 ```caddyfile
 studio.example.com {
-    request_body {
+    @searchImports path /api/search-imports
+    request_body @searchImports {
+        max_size 2MB
+    }
+    @otherRequests not path /api/search-imports
+    request_body @otherRequests {
         max_size 64KB
     }
     reverse_proxy 127.0.0.1:3000
@@ -73,3 +78,10 @@ See [provider setup](PROVIDERS.md) and the [delivery and verification report](ST
 For a profile with a website, choose **Enable automation** on the Create page. The scheduler checks every 30 seconds, discovers the catalog if needed, and queues the first campaign when a supported page is available. It then queues up to one portrait video per 24 hours for that profile. It uses built-in English, Spanish and Hindi narration, starts with the JPG conversion demo on PDFTool4U, then records page tours. It selects only actual localized pages and skips previously queued automatic tool/language combinations.
 
 The worker produces the same video, captions and graphic as a manual campaign. The agent pauses at three automatic campaigns queued, processing or awaiting review. Approve or dismiss completed videos to free capacity. **Pause automation** stops new queues for that profile. Existing jobs can finish. Automatic campaigns do not submit publications. Brave Search and an LLM key are optional independent integrations.
+
+
+### Use Search Console exports to prioritize videos
+
+In Google Search Console, open **Performance → Search results**, choose a reporting period, and export as CSV. Extract the ZIP and upload **Pages.csv**, **Queries.csv**, or both under **Performance → Import Search Console data** in Studio. Use a single export per file type for the period you want to prioritize. Each new upload replaces the previous file of that type for the selected profile. Files must be UTF-8 comma-separated CSVs with English column headings and at most 1 MB and 5,000 rows.
+
+The next automatic campaign prefers eligible catalog pages with the most impressions that did not produce clicks. Pages are matched by website host and path. When page data is unavailable for a candidate, English tool names in query data are matched by ordered URL-slug terms. Unmatched tools keep the original catalog order. The schedule and review requirements still apply. The import needs no API credentials and stores data in Studio's database. If using your own reverse proxy, allow up to 2 MB for POST requests to `/api/search-imports` to accommodate the JSON request body.

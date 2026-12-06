@@ -95,11 +95,46 @@ export function Research({profile, tools, request, act, busy}) {
   </div>;
 }
 
+function SearchConsoleImport({profile, request, act, busy}) {
+  const [imports, setImports] = useState([]);
+  const [file, setFile] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    let active = true;
+    request(`/search-imports?profile=${encodeURIComponent(profile)}`)
+      .then(rows => {if (active) setImports(rows);})
+      .catch(error => {if (active) setLoadError(error.message);});
+    return () => {active = false;};
+  }, [profile, request]);
+  return <section className="draft">
+    <h2>Import Search Console data</h2>
+    <p>Extract Queries.csv or Pages.csv from your Google export. The agent uses uploaded data on its next scheduled run.</p>
+    <form className="actions" onSubmit={event => {
+      event.preventDefault();
+      if (!file) return;
+      act(async () => {
+        if (file.size > 1_000_000) throw new Error('Upload a CSV of at most 1 MB.');
+        const result = await request('/search-imports', {profile, csv: await file.text()});
+        setImports(items => [...items.filter(item => item.kind !== result.kind), result]);
+        setLoadError('');
+      }, 'Search Console data imported.');
+    }}>
+      <label>Search Console CSV<input type="file" accept=".csv,text/csv" onChange={event => setFile(event.target.files?.[0] || null)} /></label>
+      <button className="primary" disabled={busy || !file}>Import CSV</button>
+    </form>
+    {loadError && <p role="alert">{loadError}</p>}
+    {imports.map(item => <p key={item.kind}>
+      {item.kind === 'pages' ? 'Pages' : 'Queries'} · {item.row_count.toLocaleString()} rows · imported {new Date(item.imported_at).toLocaleString()}
+    </p>)}
+  </section>;
+}
+
 export function Performance({profile, request, act, busy}) {
   const [days, setDays] = useState(28);
   const [report, setReport] = useState(null);
   return <section className="card panel">
     <h1>Business performance</h1>
+    <SearchConsoleImport profile={profile} request={request} act={act} busy={busy}/>
     <form className="actions" onSubmit={e => {
       e.preventDefault();
       act(async () => setReport(await request(`/analytics?profile=${profile}&days=${days}`)), 'Report loaded.');

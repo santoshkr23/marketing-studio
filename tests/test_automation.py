@@ -53,8 +53,14 @@ def test_scheduler_discovery_daily_limit_and_backlog():
         assert render_count() == 0
         conn.execute(text("INSERT INTO catalog (profile,data) VALUES (:profile,CAST(:data AS jsonb))"),
                      {**params, "data": json.dumps(CATALOG)})
+        conn.execute(text("""
+            INSERT INTO search_imports (profile,kind,rows) VALUES (:profile,'pages',CAST(:rows AS jsonb))
+        """), {**params, "rows": json.dumps([
+            {"label": "https://pdftool4u.com/compress-pdf/", "clicks": 5, "impressions": 500},
+        ])})
         advance()
         assert render_count() == 1
+        assert conn.execute(text("SELECT slug FROM content WHERE profile=:profile"), params).scalar_one() == "compress-pdf"
         tick()
         assert render_count() == 1
         advance()

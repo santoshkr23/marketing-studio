@@ -1,6 +1,7 @@
 from sqlalchemy import text
 
 from .campaigns import enqueue_render
+from .search_imports import rank_campaigns
 
 
 TOURS = {
@@ -72,7 +73,10 @@ def plan(conn, profile_key, profile, queue, enqueue_discovery):
         defer("Paused while three campaigns await processing or review", 60)
         return
 
-    options = list(candidates(catalog, profile["discovery"]))
+    imports = dict(conn.execute(text(
+        "SELECT kind, rows FROM search_imports WHERE profile=:profile"
+    ), {"profile": profile_key}).tuples().all())
+    options = rank_campaigns(list(candidates(catalog, profile["discovery"])), imports)
     completed = {
         (row.slug, row.locale)
         for row in conn.execute(text("""
