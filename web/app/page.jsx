@@ -221,6 +221,11 @@ export default function Studio() {
             <p>{selectedJob.description}</p>{profile.youtube && <p>Channel <span>{profile.youtube}</span></p>}<pre>{selectedJob.script}</pre>
             <div className="actions">
               {(selectedJob.recipe === 'graphic' ? ['video', 'captions', 'pin'] : ['video', 'captions', 'recording', 'pin']).map(kind => <a className="button" key={kind} download href={`/api/jobs/${review}/files/${kind}`}>Download {kind}</a>)}
+              <button disabled={busy} onClick={() => act(async () => {
+                const result = await request(`/jobs/${review}/rerender`, {});
+                setReview(result.id);
+                setTab('Jobs');
+              }, 'A new render is queued using the current voice and video settings.')}>Re-render</button>
               {selectedJob.dismissed_at ? <span className="status">Dismissed</span> : selectedJob.approved_at ? <span className="status succeeded">Approved</span> :
                 <button className="primary" disabled={busy} onClick={() => act(() => request(`/jobs/${review}/approve`, {}), 'Video approved for release.')}>Approve video</button>}
               {selectedJob.automated && !selectedJob.approved_at && !selectedJob.dismissed_at && <button disabled={busy}

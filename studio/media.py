@@ -29,7 +29,18 @@ def ffmpeg(*args):
     run("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args)
 
 
+class VoiceConfigurationError(ValueError):
+    """A voice cannot run with the configured provider settings."""
+
+
+def voice_settings(branding, locale):
+    overrides = branding.get("voice_overrides", {})
+    language = locale.lower().split("-")[0]
+    return {**branding, **overrides.get(locale.lower(), overrides.get(language, {}))}
+
+
 def speak(text, locale, destination, work, branding):
+    branding = voice_settings(branding, locale)
     provider = branding.get("tts_provider", os.getenv("TTS_PROVIDER", "espeak"))
     source = work / "speech.txt"
     source.write_text(text, encoding="utf8")
@@ -44,13 +55,18 @@ def speak(text, locale, destination, work, branding):
     elif provider in {"openai-compatible", "hinglish"}:
         is_clone = provider == "hinglish"
         key = os.getenv("HINGLISH_API_KEY" if is_clone else "TTS_API_KEY")
+        base = os.getenv("HINGLISH_BASE_URL" if is_clone else "TTS_BASE_URL", "").strip()
+        if is_clone and (not base or not key):
+            raise VoiceConfigurationError("Set HINGLISH_BASE_URL and HINGLISH_API_KEY to use the cloned voice.")
+        if not base:
+            raise VoiceConfigurationError("Set TTS_BASE_URL for the selected voice provider.")
         headers = {"Authorization": "Bearer " + key} if key else {}
         voices = json.loads(os.getenv("TTS_VOICES") or "{}")
         with httpx.Client(timeout=60) as client, client.stream(
-            "POST", os.environ["HINGLISH_BASE_URL" if is_clone else "TTS_BASE_URL"].rstrip("/") + "/audio/speech",
+            "POST", base.rstrip("/") + "/audio/speech",
             headers=headers, json={"model": os.getenv("TTS_MODEL", "tts-1"), "input": text,
                                    "voice": branding.get("tts_voice", voices.get(locale, os.getenv("TTS_VOICE", "alloy"))),
-                                   "response_format": "wav", **({"language": locale, "style": branding.get("voice_style", "clear")} if is_clone else {})},
+                                   "response_format": "wav", **({"language": locale, "style": branding.get("voice_style", "english" if locale.lower().split("-")[0] == "en" else "clear")} if is_clone else {})},
         ) as response:
             response.raise_for_status()
             raw = work / "speech.raw"
@@ -68,12 +84,14 @@ def speak(text, locale, destination, work, branding):
 
 def voiceover(lines, locale, work, public, branding):
     cues, files = [], []
+    minimum_cue = 2.6 if branding.get("demo_timing") else 0
     elapsed = 0.0
     for index, line in enumerate(lines):
         wav = work / f"voice-{index}.wav"
         speak(line, locale, wav, work, branding)
         normalized = work / f"line-{index}.wav"
-        ffmpeg("-i", str(wav), "-af", "apad=pad_dur=0.25", "-ar", "24000", "-ac", "1", str(normalized))
+        ffmpeg("-i", str(wav), "-af", f"apad=pad_dur=0.25,apad=whole_dur={minimum_cue}",
+               "-ar", "48000", "-ac", "1", str(normalized))
         with wave.open(str(normalized)) as audio:
             duration = audio.getnframes() / audio.getframerate()
         if not 0.25 < duration <= 25:
@@ -85,7 +103,8 @@ def voiceover(lines, locale, work, public, branding):
         raise ValueError("Narration exceeds 100 seconds")
     concat = work / "concat.txt"
     concat.write_text("\n".join(files))
-    ffmpeg("-f", "concat", "-safe", "1", "-i", str(concat), str(public / "voice.wav"))
+    ffmpeg("-f", "concat", "-safe", "1", "-i", str(concat),
+           "-af", "highpass=f=70,loudnorm=I=-16:TP=-2:LRA=7", "-ar", "48000", str(public / "voice.wav"))
     return cues, elapsed
 
 
@@ -96,6 +115,16 @@ def sample_image(path):
     draw.polygon([(200, 500), (395, 220), (620, 500)], fill="#7952bd")
     draw.ellipse((590, 130, 735, 275), fill="#ff9c81")
     image.save(path)
+
+
+def highlight(locator):
+    locator.evaluate("""element => {
+      element.animate([
+        {outline: '3px solid #6847e8', outlineOffset: '3px'},
+        {outline: '5px solid #a58cff', outlineOffset: '6px'},
+        {outline: '3px solid #6847e8', outlineOffset: '3px'}
+      ], {duration: 1000, iterations: 2});
+    }""")
 
 
 def capture(item, work, public, seconds, cues):
@@ -162,15 +191,25 @@ def capture(item, work, public, seconds, cues):
             if item["recipe"] == "jpg":
                 first_action = min(cues[1]["start"], seconds * 0.35) if len(cues) > 1 else seconds * 0.20
                 conversion = min(cues[2]["start"], seconds * 0.62) if len(cues) > 2 else seconds * 0.50
+                select = page.locator("#drop button").first
+                highlight(select)
                 page.wait_for_timeout(int(first_action * 1000))
                 image = work / "sample.jpg"
                 sample_image(image)
                 page.locator('input[type="file"]').first.set_input_files(image)
-                page.locator("#run").scroll_into_view_if_needed()
-                page.wait_for_timeout(max(150, int((conversion - (time.monotonic() - page_started - offset)) * 1000)))
-                page.locator("#run").click()
+                run_button = page.locator("#run")
+                run_button.wait_for()
+                if portrait:
+                    page.wait_for_timeout(850)
+                run_button.scroll_into_view_if_needed()
+                highlight(run_button)
+                page.wait_for_timeout(max(350, int((conversion - (time.monotonic() - page_started - offset)) * 1000)))
+                run_button.click()
                 save = page.locator('[data-act="save"]').first
                 save.wait_for()
+                save.scroll_into_view_if_needed()
+                highlight(save)
+                page.wait_for_timeout(450)
                 with page.expect_download() as event:
                     save.click()
                 download = event.value
@@ -228,7 +267,8 @@ def render(item, job_id, stage):
         stage("voiceover")
         branding = {**DEFAULT, **item.get("branding", {})}
         graphic = item["recipe"] == "graphic"
-        cues, duration = voiceover(item["script"].splitlines(), item["locale"], work, public, branding)
+        cues, duration = voiceover(item["script"].splitlines(), item["locale"], work, public,
+                                  {**branding, "demo_timing": item["recipe"] == "jpg"})
         if not graphic:
             stage("recording")
             capture(item, work, public, duration, cues)
@@ -236,7 +276,7 @@ def render(item, job_id, stage):
         props = work / "props.json"
         props.write_text(json.dumps({
             "title": item["title"], "cta": item["cta"], "locale": item["locale"],
-            "portrait": item["format"] == "portrait", "cues": cues, "duration": duration,
+            "portrait": item["format"] == "portrait", "cues": cues, "duration": duration, "recipe": item["recipe"],
             "brand": branding["name"], "accent": branding["accent"], "graphic": graphic,
             "destination": urlsplit(branding.get("website") or branding.get("youtube", "")).netloc
                 if not graphic else "",

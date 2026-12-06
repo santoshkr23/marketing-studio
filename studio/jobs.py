@@ -97,12 +97,14 @@ def drain(queue):
         log.error("Job %s on %s failed (%s)", job_id, queue, type(exc).__name__)
         if os.getenv("STUDIO_DEBUG") == "1":
             log.exception("Job traceback")
+        from .media import VoiceConfigurationError
+        error = str(exc) if isinstance(exc, VoiceConfigurationError) else f"{type(exc).__name__}. See worker logs for stage diagnostics."
         with engine.begin() as conn:
             conn.execute(text("""
                 UPDATE jobs SET state=CASE WHEN attempts < 3 THEN 'queued' ELSE 'failed' END,
                     error=:error, available_at=now()+attempts*interval '30 seconds', lease_until=NULL
                 WHERE id=:id
-            """), {"id": job_id, "error": f"{type(exc).__name__}. See worker logs for stage diagnostics."})
+            """), {"id": job_id, "error": error})
     else:
         with engine.begin() as conn:
             conn.execute(text("""

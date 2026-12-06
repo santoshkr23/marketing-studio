@@ -15,6 +15,16 @@ For local or remote generation, set `LLM_BASE_URL` to the provider’s OpenAI-co
 3. Set a shared random `HINGLISH_API_KEY` of at least 32 characters. Expose the adapter to the render worker only, using authenticated private networking and TLS. Configure `HINGLISH_BASE_URL` with the service's `/v1` base.
 4. Add `"tts_provider": "hinglish", "voice_style": "clear"` to the desired profile. Use locale `hi` for Hindi or Hinglish written in Devanagari, and `en` for English. Use source voice references you are authorized to use.
 
+To use the cloned English voice for English campaigns while keeping your existing speech provider for other languages, add this field inside the selected business profile:
+
+```json
+"voice_overrides": {
+  "en": {"tts_provider": "hinglish", "voice_style": "english"}
+}
+```
+
+Set `HINGLISH_BASE_URL` and `HINGLISH_API_KEY` in the deployment environment and recreate the render worker. The English style uses the upstream clone's `refs/english.wav`. It reports a voice configuration error if the private service settings are missing. Review a completed video and click **Re-render** to queue a new unapproved copy with the latest profile settings.
+
 The adapter invokes the upstream CLI per caption and serializes GPU calls. It returns HTTP 503 while busy. For sustained volume, run a persistent compatible service with warm model weights. The source checkout and the adapter contract were checked. This Cloud instance lacks the provisioned GPU and model runtime for a live cloned-voice acceptance test.
 
 ## Analytics and web research

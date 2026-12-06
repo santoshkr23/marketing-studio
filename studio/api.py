@@ -462,3 +462,28 @@ def import_search_export(data: SearchImportInput):
             RETURNING kind, imported_at, jsonb_array_length(rows) AS row_count
         """), {"profile": data.profile, "kind": kind, "rows": json.dumps(rows)}).mappings().one()
     return dict(result)
+
+
+@app.post("/api/jobs/{job_id}/rerender", status_code=202, dependencies=[Depends(protect)])
+def rerender_campaign(job_id: UUID):
+    with engine.begin() as conn:
+        campaign = conn.execute(text("""
+            SELECT c.profile,c.slug,c.locale,c.url,c.title,c.description,c.cta,c.script,c.format,c.recipe
+            FROM jobs j JOIN content c ON c.id=j.content_id
+            WHERE j.id=:id AND j.kind='render' AND j.state='succeeded' FOR UPDATE OF j
+        """), {"id": job_id}).mappings().first()
+        if campaign is None:
+            raise HTTPException(409, "Only a completed campaign can be re-rendered")
+        duplicate = conn.execute(text("""
+            SELECT j.id FROM jobs j JOIN content c ON c.id=j.content_id
+            WHERE j.profile=:profile AND j.kind='render' AND j.state IN ('queued','running')
+                AND c.slug=:slug AND c.locale=:locale AND c.format=:format AND c.recipe=:recipe
+                AND c.url=:url AND c.title=:title AND c.description=:description AND c.cta=:cta AND c.script=:script
+            LIMIT 1
+        """), dict(campaign)).scalar()
+        if duplicate is not None:
+            return {"id": duplicate}
+        profile = get_profile(campaign["profile"])
+        _, fresh_job = enqueue_render(conn, dict(campaign), profile, campaign["url"],
+                                      campaign["script"].splitlines(), render_queue)
+    return {"id": fresh_job}

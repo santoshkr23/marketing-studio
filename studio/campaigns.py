@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 
 def enqueue_render(conn, data, profile, url, lines, queue, *, automated=False):
-    branding = {key: profile[key] for key in ("name", "website", "accent", "youtube", "tts_provider", "tts_voice", "voice_style") if key in profile}
+    branding = {key: profile[key] for key in ("name", "website", "accent", "youtube", "tts_provider", "tts_voice", "voice_style", "voice_overrides") if key in profile}
     item_id, job_id = uuid4(), uuid4()
     conn.execute(text("""
         INSERT INTO content (id, slug, locale, url, title, description, cta, script, format, recipe, profile, branding)
