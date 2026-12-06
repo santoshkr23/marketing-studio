@@ -1,0 +1,10 @@
+.git
+.env
+profiles.json
+secrets
+**/node_modules
+**/.next
+**/__pycache__
+.pytest_cache
+live-results
+artifacts

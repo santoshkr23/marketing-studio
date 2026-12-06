@@ -1,0 +1,80 @@
+name: Verify
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt pytest==9.2.0
+      - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            renderer/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix renderer ci
+      - run: npm --prefix web run build
+      - name: Validate Compose
+        run: docker compose --profile local-render config --quiet
+        env:
+          POSTGRES_PASSWORD: ci-validation-only
+          ADMIN_PASSWORD: ci-validation-only
+          SESSION_SECRET: ci-validation-only
+  container:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install httpx==0.28.1 Pillow==12.1.1
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Start complete studio
+        run: |
+          cp profiles.example.json profiles.json
+          mkdir -p secrets
+          {
+            printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 20)"
+            printf 'SESSION_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 20)"
+            printf 'COOKIE_SECURE=0\n'
+          } > .env
+          docker compose --profile local-render up -d --build
+          for step in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Record and render the live PDFTool4U JPG tool
+        run: |
+          set -a
+          . ./.env
+          set +a
+          TEST_ORIGIN=http://127.0.0.1:3000 python tests/live_workflow.py
+      - name: Show container state after failures
+        if: failure()
+        run: docker compose --profile local-render ps -a
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: pdftool4u-pilot
+          path: live-results/
+      - name: Stop the disposable deployment
+        if: always()
+        run: docker compose --profile local-render down -v

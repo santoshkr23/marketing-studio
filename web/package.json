@@ -1,0 +1,1 @@
+{"name":"marketing-studio-web","private":true,"scripts":{"dev":"next dev -H 0.0.0.0","build":"next build","start":"next start -H 0.0.0.0"},"dependencies":{"next":"15.5.29","react":"19.1.5","react-dom":"19.1.5"}}

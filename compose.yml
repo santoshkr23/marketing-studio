@@ -1,0 +1,131 @@
+name: marketing-studio
+x-runtime: &runtime
+  DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/studio
+  BROKER_URL: redis://redis:6379/0
+  STUDIO_PROFILES_FILE: /app/profiles.json
+  RENDER_QUEUE: ${RENDER_QUEUE:-render}
+  ARTIFACTS_DIR: /data
+x-service: &service
+  image: marketing-studio-api:local
+  build:
+    context: .
+    target: api
+  restart: unless-stopped
+  environment: *runtime
+  volumes:
+    - ./profiles.json:/app/profiles.json:ro
+    - ./secrets:/run/studio-secrets:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: studio
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: ${POSTGRES_MEMORY:-640m}
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+  migrate:
+    image: marketing-studio-api:local
+    build:
+      context: .
+      target: api
+    environment: *runtime
+    command: ["python", "-m", "studio.db"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *service
+    environment:
+      <<: *runtime
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      MEDIA_SHARE_SECRET: ${MEDIA_SHARE_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - ./profiles.json:/app/profiles.json:ro
+      - ./secrets:/run/studio-secrets:ro
+      - artifacts:/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+  control:
+    <<: *service
+    environment:
+      <<: *runtime
+      MEDIA_SHARE_SECRET: ${MEDIA_SHARE_SECRET:-}
+    volumes:
+      - ./profiles.json:/app/profiles.json:ro
+      - ./secrets:/run/studio-secrets:ro
+      - artifacts:/data:ro
+    command: ["celery", "-A", "studio.jobs", "worker", "-Q", "control", "--concurrency=1", "--loglevel=WARNING"]
+    mem_limit: 384m
+  scheduler:
+    <<: *service
+    command: ["celery", "-A", "studio.jobs", "beat", "--schedule=/tmp/studio-beat", "--loglevel=WARNING"]
+    mem_limit: 192m
+  worker:
+    <<: *service
+    profiles: ["local-render"]
+    image: marketing-studio-worker:local
+    build:
+      context: .
+      target: worker
+    command: ["celery", "-A", "studio.jobs", "worker", "-Q", "${RENDER_QUEUE:-render}", "--concurrency=${RENDER_CONCURRENCY:-1}", "--loglevel=WARNING"]
+    environment:
+      <<: *runtime
+      TTS_PROVIDER: ${TTS_PROVIDER:-espeak}
+      TTS_VOICES: ${TTS_VOICES:-}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_MODEL: ${TTS_MODEL:-tts-1}
+      TTS_VOICE: ${TTS_VOICE:-alloy}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      HINGLISH_BASE_URL: ${HINGLISH_BASE_URL:-}
+      HINGLISH_API_KEY: ${HINGLISH_API_KEY:-}
+    volumes:
+      - artifacts:/data
+    mem_limit: ${RENDER_MEMORY:-3g}
+    cpus: ${RENDER_CPUS:-1.5}
+    shm_size: 256m
+    stop_grace_period: 40s
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    mem_limit: 448m
+volumes:
+  postgres:
+  artifacts:
+    name: ${ARTIFACT_VOLUME:-marketing-studio-artifacts}
+    external: ${ARTIFACT_VOLUME_EXTERNAL:-false}

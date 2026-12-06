@@ -1,0 +1,11 @@
+.env
+profiles.json
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+live-results/
+artifacts/
+secrets/

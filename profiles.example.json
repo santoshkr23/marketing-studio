@@ -1,0 +1,17 @@
+{
+  "pdftool4u": {
+    "name": "PDFTool4U",
+    "website": "https://pdftool4u.com",
+    "discovery": "pdf-tools",
+    "accent": "#d9baf7",
+    "youtube": "https://www.youtube.com/@pdftool4u"
+  },
+  "creator-example": {
+    "name": "Example Channel",
+    "website": "",
+    "discovery": "manual",
+    "accent": "#f4c675",
+    "languages": ["hi", "en"],
+    "youtube": "https://www.youtube.com/@example"
+  }
+}
