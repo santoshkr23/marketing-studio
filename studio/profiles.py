@@ -11,8 +11,16 @@ DEFAULT = {
 
 
 def profile_map():
+    inline = os.getenv("STUDIO_PROFILES_JSON", "").strip()
     config = os.getenv("STUDIO_PROFILES_FILE")
-    profiles = json.loads(Path(config).read_text()) if config else {"pdftool4u": DEFAULT}
+    if inline:
+        profiles = json.loads(inline)
+    elif config and Path(config).is_file():
+        profiles = json.loads(Path(config).read_text())
+    else:
+        # Docker creates a directory when the bind-mounted profiles.json is missing
+        # (e.g. panel deploys straight from GitHub); fall back to the default profile.
+        profiles = {"pdftool4u": dict(DEFAULT)}
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError("Configure at least one business profile")
     for key, item in profiles.items():

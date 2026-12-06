@@ -3,6 +3,7 @@ x-runtime: &runtime
   DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/studio
   BROKER_URL: redis://redis:6379/0
   STUDIO_PROFILES_FILE: /app/profiles.json
+  STUDIO_PROFILES_JSON: ${STUDIO_PROFILES_JSON:-}
   RENDER_QUEUE: ${RENDER_QUEUE:-render}
   ARTIFACTS_DIR: /data
 x-service: &service
