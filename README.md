@@ -85,3 +85,9 @@ The worker produces the same video, captions and graphic as a manual campaign. T
 In Google Search Console, open **Performance → Search results**, choose a reporting period, and export as CSV. Extract the ZIP and upload **Pages.csv**, **Queries.csv**, or both under **Performance → Import Search Console data** in Studio. Use a single export per file type for the period you want to prioritize. Each new upload replaces the previous file of that type for the selected profile. Files must be UTF-8 comma-separated CSVs with English column headings and at most 1 MB and 5,000 rows.
 
 The next automatic campaign prefers eligible catalog pages with the most impressions that did not produce clicks. Pages are matched by website host and path. When page data is unavailable for a candidate, English tool names in query data are matched by ordered URL-slug terms. Unmatched tools keep the original catalog order. The schedule and review requirements still apply. The import needs no API credentials and stores data in Studio's database. If using your own reverse proxy, allow up to 2 MB for POST requests to `/api/search-imports` to accommodate the JSON request body.
+
+### Animate a story ad
+
+Choose **Create → Story animation**. Use a three-line narration to set up a problem, demonstrate a solution, and show the payoff. PDFTool4U has a built-in JPG-to-PDF story script. English stories default to **Cloned English** and need the private cloned-voice service. Choose **English · Piper** for local narration without credentials. Select **Vertical** for 1080 × 1920 or **Landscape** for 1920 × 1080.
+
+Remotion animates the three scenes in sync with the narration, adds captions and a call-to-action end card, and sends the completed MP4 to **Review**. Website recording campaigns fill the frame at the selected aspect ratio. Change the narration voice and use **Re-render** in Review to create a new version.

@@ -97,7 +97,7 @@ def drain(queue):
         log.error("Job %s on %s failed (%s)", job_id, queue, type(exc).__name__)
         if os.getenv("STUDIO_DEBUG") == "1":
             log.exception("Job traceback")
-        from .media import VoiceConfigurationError
+        from .voices import VoiceConfigurationError
         error = str(exc) if isinstance(exc, VoiceConfigurationError) else f"{type(exc).__name__}. See worker logs for stage diagnostics."
         with engine.begin() as conn:
             conn.execute(text("""

@@ -5,7 +5,7 @@ import {useCallback, useEffect, useState} from 'react';
 
 const empty = {
   slug: '', locale: '', title: '', description: '', cta: '', script: '',
-  format: 'portrait', recipe: 'tour',
+  format: 'portrait', recipe: 'tour', voice_preset: '',
 };
 
 async function request(path, data) {
@@ -20,6 +20,15 @@ async function request(path, data) {
     throw error;
   }
   return response.json();
+}
+
+function VoicePicker({voices, locale, recipe, ...props}) {
+  const supported = (voices || []).filter(voice => voice.languages.includes(locale?.split('-')[0]));
+  const clonedDefault = recipe === 'animation' && locale?.split('-')[0] === 'en';
+  return <label>Narration voice<select name="voice_preset" {...props}>
+    <option value="">{clonedDefault ? 'Cloned English (story default)' : 'Profile default'}</option>
+    {supported.map(voice => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
+  </select></label>;
 }
 
 function Mark() {
@@ -70,9 +79,10 @@ export default function Studio() {
   const languages = data?.catalog?.data.languages || [];
   const jobs = data?.jobs || [];
   const profile = data?.profiles?.[data.profile];
-  const graphic = form.recipe === 'graphic' || profile?.discovery === 'manual';
+  const story = form.recipe === 'animation';
+  const graphic = story || form.recipe === 'graphic' || profile?.discovery === 'manual';
   const tool = tools.find(option => option.slug === form.slug);
-  const variants = graphic ? languages.map(locale => [locale, '']) : Object.entries(tool?.variants || {}).sort();
+  const variants = graphic ? [...new Set(story ? ['en', ...languages] : languages)].map(locale => [locale, '']) : Object.entries(tool?.variants || {}).sort();
   const running = jobs.filter(job => ['queued', 'running'].includes(job.state)).length;
   const done = jobs.filter(job => job.state === 'succeeded' && job.kind === 'render').length;
   const readyForReview = jobs.filter(job => job.state === 'succeeded' && job.kind === 'render' && !job.approved_at && !job.dismissed_at);
@@ -138,30 +148,39 @@ export default function Studio() {
           <div className="create-grid">
             <form className="card editor" onSubmit={e => {
               e.preventDefault();
-              act(async () => {const job = await request('/content', {...form, profile: data.profile, slug: graphic ? 'channel-video' : form.slug, recipe: graphic ? 'graphic' : form.recipe}); setReview(job.id); setTab('Jobs');}, 'Campaign saved and render queued.');
+              act(async () => {const job = await request('/content', {...form, profile: data.profile, slug: graphic ? 'channel-video' : form.slug, recipe: story ? 'animation' : graphic ? 'graphic' : form.recipe}); setReview(job.id); setTab('Jobs');}, 'Campaign saved and render queued.');
             }}>
               <h2>Campaign details</h2>
               {!tools.length && !graphic && <p>Refresh the catalog to load the live pages and their available languages.</p>}
-              {profile.discovery !== 'manual' && <label>Campaign type<select value={graphic ? 'graphic' : 'recording'} onChange={e => {
-                setForm({...form, locale: '', slug: '', recipe: e.target.value === 'graphic' ? 'graphic' : 'tour'});
-              }}><option value="recording">Website recording</option><option value="graphic">Branded graphics</option></select></label>}
+              <label>Campaign type<select value={story ? 'animation' : graphic ? 'graphic' : 'recording'} onChange={e => {
+                const recipe = e.target.value === 'recording' ? 'tour' : e.target.value;
+                setForm({...form, locale: recipe === 'animation' ? 'en' : '', slug: '', recipe, voice_preset: ''});
+              }}>{profile.discovery !== 'manual' && <option value="recording">Website recording</option>}
+                <option value="graphic">Branded graphics</option><option value="animation">Story animation</option>
+              </select></label>
               <div className="two">
                 {!graphic && <label>Website page<select value={form.slug} required onChange={e => {
                   const slug = e.target.value;
-                  setForm({...form, slug, locale: '', recipe: slug === 'jpg-to-pdf' ? 'jpg' : 'tour'});
+                  setForm({...form, slug, locale: '', voice_preset: '', recipe: slug === 'jpg-to-pdf' ? 'jpg' : 'tour'});
                 }}><option value="">Choose a tool</option>{tools.map(tool => <option key={tool.slug} value={tool.slug}>{tool.name}</option>)}</select></label>}
-                <label>Language<select aria-label="Language" value={form.locale} required disabled={!graphic && !tool} onChange={e => set('locale', e.target.value)}>
+                <label>Language<select aria-label="Language" value={form.locale} required disabled={!graphic && !tool} onChange={e => setForm({...form, locale: e.target.value, voice_preset: ''})}>
                   <option value="">Choose a language</option>{variants.map(([lang]) => <option key={lang} value={lang}>{languageNames.of(lang)}</option>)}
                 </select></label>
+                <VoicePicker voices={data.voices} locale={form.locale} recipe={form.recipe}
+                  value={form.voice_preset} onChange={event => set('voice_preset', event.target.value)} />
               </div>
               <label>Title<input required maxLength={90} value={form.title} onChange={e => set('title', e.target.value)} placeholder="Turn a JPG into a PDF"/></label>
               <label>Call to action<input required maxLength={70} value={form.cta} onChange={e => set('cta', e.target.value)} placeholder="Try JPG to PDF"/></label>
               <label>Description<textarea maxLength={3000} value={form.description} onChange={e => set('description', e.target.value)} rows={2}/></label>
               <label>Generation brief<input value={brief} maxLength={3000} onChange={e => setBrief(e.target.value)} placeholder="Optional. Describe the audience and message."/></label>
               <button type="button" disabled={busy || !form.locale || brief.length < 5} onClick={() => act(async () => {
-                const result = await request('/generate', {profile: data.profile, kind: 'video', locale: form.locale, brief, source: form.script});
+                const result = await request('/generate', {profile: data.profile, kind: story ? 'story' : 'video', locale: form.locale, brief, source: form.script});
                 setForm(item => ({...item, title: result.title, description: result.description, cta: result.cta, script: result.body}));
               }, 'Narration drafted. Review it before rendering.')}>Generate script</button>
+              {story && data.profile === 'pdftool4u' && form.locale === 'en' && <button type="button" onClick={() => setForm(item => ({
+                ...item, title: 'Turn a photo into a PDF', cta: 'Try JPG to PDF',
+                script: 'A form needs a PDF, but all you have is a photo.\nOpen PDF Tool for You and choose your JPG image.\nMake your PDF, download it, and send it when you’re ready.',
+              }))}>Use JPG to PDF story script</button>}
               <label>Narration script<textarea required maxLength={1400} value={form.script} onChange={e => set('script', e.target.value)} rows={5} placeholder="Enter one caption per line."/></label>
               <label className="import">Import a .txt script<input type="file" accept=".txt,text/plain" onChange={async e => {
                 const file = e.target.files?.[0];
@@ -180,7 +199,7 @@ export default function Studio() {
                   <option value="tour">Page tour</option>
                 </select></label>}
               </div>
-              <button className="primary" disabled={busy || (!graphic && !tools.length) || (graphic && !languages.length)}>Queue render <span aria-hidden="true">→</span></button>
+              <button className="primary" disabled={busy || (!graphic && !tools.length) || (graphic && !story && !languages.length)}>Queue render <span aria-hidden="true">→</span></button>
             </form>
             <aside className="card overview">
               <div className="section-title"><h2>Recent activity</h2><button className="link-button" onClick={() => setTab('Jobs')}>View jobs →</button></div>
@@ -220,17 +239,26 @@ export default function Studio() {
             </video>
             <p>{selectedJob.description}</p>{profile.youtube && <p>Channel <span>{profile.youtube}</span></p>}<pre>{selectedJob.script}</pre>
             <div className="actions">
-              {(selectedJob.recipe === 'graphic' ? ['video', 'captions', 'pin'] : ['video', 'captions', 'recording', 'pin']).map(kind => <a className="button" key={kind} download href={`/api/jobs/${review}/files/${kind}`}>Download {kind}</a>)}
-              <button disabled={busy} onClick={() => act(async () => {
-                const result = await request(`/jobs/${review}/rerender`, {});
-                setReview(result.id);
-                setTab('Jobs');
-              }, 'A new render is queued using the current voice and video settings.')}>Re-render</button>
+              {(['graphic', 'animation'].includes(selectedJob.recipe) ? ['video', 'captions', 'pin'] : ['video', 'captions', 'recording', 'pin']).map(kind => <a className="button" key={kind} download href={`/api/jobs/${review}/files/${kind}`}>Download {kind}</a>)}
+
               {selectedJob.dismissed_at ? <span className="status">Dismissed</span> : selectedJob.approved_at ? <span className="status succeeded">Approved</span> :
                 <button className="primary" disabled={busy} onClick={() => act(() => request(`/jobs/${review}/approve`, {}), 'Video approved for release.')}>Approve video</button>}
               {selectedJob.automated && !selectedJob.approved_at && !selectedJob.dismissed_at && <button disabled={busy}
                 onClick={() => act(() => request(`/jobs/${review}/dismiss`, {}), 'Campaign dismissed.')}>Dismiss video</button>}
             </div>
+            <form className="publish actions" key={review} onSubmit={event => {
+              event.preventDefault();
+              const voice_preset = new FormData(event.currentTarget).get('voice_preset');
+              act(async () => {
+                const result = await request(`/jobs/${review}/rerender`, {voice_preset});
+                setReview(result.id);
+                setTab('Jobs');
+              }, 'A new render is queued using the selected voice and latest video settings.');
+            }}>
+              <VoicePicker voices={data.voices} locale={selectedJob.locale} recipe={selectedJob.recipe}
+                defaultValue={selectedJob.voice_preset || ''} />
+              <button disabled={busy}>Re-render</button>
+            </form>
             {selectedJob.approved_at && data.publish_platforms.length > 0 && <form className="publish actions" onSubmit={e => {
               e.preventDefault();
               act(() => request(`/jobs/${review}/publish`, {platform: destination}), 'Publication queued. Follow its status below.');

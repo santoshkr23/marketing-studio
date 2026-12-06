@@ -78,3 +78,40 @@ def test_rerender_uses_current_voice_and_keeps_old_review(monkeypatch):
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM jobs WHERE profile=:profile"), {"profile": profile})
             conn.execute(text("DELETE FROM content WHERE profile=:profile"), {"profile": profile})
+
+
+def test_story_voice_defaults_to_clone_and_rejects_incompatible_presets():
+    from fastapi import HTTPException
+
+    from studio.api import select_voice
+
+    assert select_voice(None, "en-US", "animation") == "english-clone"
+    assert select_voice("english-piper", "en", "animation") == "english-piper"
+    assert select_voice("japanese-voicevox", "ja", "tour") == "japanese-voicevox"
+    with pytest.raises(HTTPException) as error:
+        select_voice("japanese-voicevox", "en", "animation")
+    assert error.value.status_code == 422
+
+
+def test_voicevox_passes_japanese_text_and_synthesizes_selected_voice(monkeypatch, tmp_path):
+    from studio.voices import japanese_speech
+
+    original = httpx.Client
+    monkeypatch.setenv("VOICEVOX_BASE_URL", "http://voicevox:50021")
+    calls = []
+
+    def request(req):
+        calls.append(req.url.path)
+        assert req.url.params["speaker"] == "2"
+        if req.url.path == "/audio_query":
+            assert req.url.params["text"] == "写真をPDFに変換します。"
+            return httpx.Response(200, json={"speedScale": 1})
+        assert json.loads(req.content) == {"speedScale": 1}
+        return httpx.Response(200, content=b"test-japanese-audio")
+
+    monkeypatch.setattr("studio.voices.httpx.Client",
+                        lambda **kwargs: original(transport=httpx.MockTransport(request), **kwargs))
+    destination = tmp_path / "voice.wav"
+    japanese_speech("写真をPDFに変換します。", destination)
+    assert calls == ["/audio_query", "/synthesis"]
+    assert destination.read_bytes() == b"test-japanese-audio"

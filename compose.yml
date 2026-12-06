@@ -108,6 +108,7 @@ services:
       TTS_MODEL: ${TTS_MODEL:-tts-1}
       TTS_VOICE: ${TTS_VOICE:-alloy}
       TTS_API_KEY: ${TTS_API_KEY:-}
+      VOICEVOX_BASE_URL: ${VOICEVOX_BASE_URL:-http://voicevox:50021}
       HINGLISH_BASE_URL: ${HINGLISH_BASE_URL:-}
       HINGLISH_API_KEY: ${HINGLISH_API_KEY:-}
     volumes:
@@ -116,6 +117,11 @@ services:
     cpus: ${RENDER_CPUS:-1.5}
     shm_size: 256m
     stop_grace_period: 40s
+  voicevox:
+    image: voicevox/voicevox_engine:cpu-0.26.2
+    restart: unless-stopped
+    profiles: ["japanese-voice"]
+    mem_limit: ${VOICEVOX_MEMORY:-2g}
   web:
     build: ./web
     restart: unless-stopped

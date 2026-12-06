@@ -17,6 +17,7 @@ from .campaigns import enqueue_render
 from .db import engine
 from .jobs import enqueue_discovery, render_queue
 from .profiles import profile_map, public_profiles
+from .voices import PRESETS, language, voice_options
 
 app = FastAPI(title="PDFTool4U Marketing Studio", docs_url=None, redoc_url=None, openapi_url=None)
 cookie_name = "studio_session"
@@ -77,7 +78,8 @@ class Content(BaseModel):
     cta: str = Field(min_length=1, max_length=70)
     script: str = Field(min_length=1, max_length=1400)
     format: Literal["portrait", "landscape"]
-    recipe: Literal["jpg", "tour", "graphic"]
+    recipe: Literal["jpg", "tour", "graphic", "animation"]
+    voice_preset: str | None = Field(default=None, max_length=30)
 
 
 @app.get("/api/health")
@@ -123,7 +125,7 @@ def studio(profile: str | None = None):
     with engine.connect() as conn:
         snapshot = conn.execute(text("SELECT data,updated_at FROM catalog WHERE profile=:profile"), {"profile": profile}).mappings().first()
         jobs = conn.execute(text("""
-            SELECT j.*, c.title, c.locale, c.format, c.slug, c.url, c.script, c.description, c.cta, c.recipe
+            SELECT j.*, c.title, c.locale, c.format, c.slug, c.url, c.script, c.description, c.cta, c.recipe, c.branding->>'voice_preset' AS voice_preset
             FROM jobs j LEFT JOIN content c ON c.id=j.content_id WHERE j.profile=:profile ORDER BY j.created_at DESC LIMIT 100
         """), {"profile": profile}).mappings()
         publications = conn.execute(text("""
@@ -138,7 +140,7 @@ def studio(profile: str | None = None):
         return {"profiles": available, "profile": profile, "catalog": dict(snapshot) if snapshot else fallback,
                 "jobs": [dict(job) for job in jobs], "publish_platforms": publish_platforms,
                 "publications": [dict(publication) for publication in publications],
-                "automation": dict(automation) if automation else None}
+                "automation": dict(automation) if automation else None, "voices": voice_options()}
 
 
 @app.post("/api/discovery", status_code=202, dependencies=[Depends(protect)])
@@ -158,20 +160,24 @@ def content(data: Content):
     if not 1 <= len(lines) <= 12 or any(len(line) > 125 for line in lines):
         raise HTTPException(422, "Use 1–12 narration lines of up to 125 characters each")
     profile = get_profile(data.profile)
+    preset = select_voice(data.voice_preset, data.locale, data.recipe)
     if data.recipe == "jpg" and (data.slug != "jpg-to-pdf" or profile["discovery"] != "pdf-tools"):
         raise HTTPException(422, "The JPG conversion recipe requires JPG to PDF")
     with engine.begin() as conn:
         catalog = conn.execute(text("SELECT data FROM catalog WHERE profile=:profile"), {"profile": data.profile}).scalar()
         tool = next((tool for tool in (catalog or {}).get("tools", []) if tool["slug"] == data.slug), None)
-        if data.recipe == "graphic":
-            if data.locale not in set((catalog or {}).get("languages", [])) | set(profile.get("languages", [])):
+        if data.recipe in {"graphic", "animation"}:
+            supported = set((catalog or {}).get("languages", [])) | set(profile.get("languages", []))
+            if data.recipe == "animation":
+                supported.add("en")
+            if data.locale not in supported:
                 raise HTTPException(422, "Select a configured or discovered language")
             url = ""
         else:
             if not tool or data.locale not in tool["variants"]:
                 raise HTTPException(422, "Select a discovered tool and locale")
             url = tool["variants"][data.locale]
-        item_id, job_id = enqueue_render(conn, data.model_dump(), profile, url, lines, render_queue)
+        item_id, job_id = enqueue_render(conn, {**data.model_dump(), "voice_preset": preset}, profile, url, lines, render_queue)
     return {"id": job_id, "content_id": item_id}
 
 
@@ -233,7 +239,7 @@ class DraftInput(BaseModel):
 
 class GenerateInput(BaseModel):
     profile: str
-    kind: Literal["blog", "community", "outreach", "video"]
+    kind: Literal["blog", "community", "outreach", "video", "story"]
     locale: str = Field(min_length=2, max_length=35)
     brief: str = Field(min_length=5, max_length=3000)
     source: str = Field(default="", max_length=10000)
@@ -464,21 +470,37 @@ def import_search_export(data: SearchImportInput):
     return dict(result)
 
 
+class VoiceSelection(BaseModel):
+    voice_preset: str | None = Field(default=None, max_length=30)
+
+
+def select_voice(preset, locale, recipe):
+    if not preset and recipe == "animation" and language(locale) == "en":
+        preset = "english-clone"
+    if preset and (preset not in PRESETS or language(locale) not in PRESETS[preset][1]):
+        raise HTTPException(422, "The selected voice does not support the campaign language")
+    return preset or None
+
+
 @app.post("/api/jobs/{job_id}/rerender", status_code=202, dependencies=[Depends(protect)])
-def rerender_campaign(job_id: UUID):
+def rerender_campaign(job_id: UUID, data: VoiceSelection | None = None):
     with engine.begin() as conn:
         campaign = conn.execute(text("""
-            SELECT c.profile,c.slug,c.locale,c.url,c.title,c.description,c.cta,c.script,c.format,c.recipe
+            SELECT c.profile,c.slug,c.locale,c.url,c.title,c.description,c.cta,c.script,c.format,c.recipe,c.branding->>'voice_preset' AS voice_preset
             FROM jobs j JOIN content c ON c.id=j.content_id
             WHERE j.id=:id AND j.kind='render' AND j.state='succeeded' FOR UPDATE OF j
         """), {"id": job_id}).mappings().first()
         if campaign is None:
             raise HTTPException(409, "Only a completed campaign can be re-rendered")
+        campaign = dict(campaign)
+        requested = data.voice_preset if data else campaign["voice_preset"]
+        campaign["voice_preset"] = select_voice(requested, campaign["locale"], campaign["recipe"])
         duplicate = conn.execute(text("""
             SELECT j.id FROM jobs j JOIN content c ON c.id=j.content_id
             WHERE j.profile=:profile AND j.kind='render' AND j.state IN ('queued','running')
                 AND c.slug=:slug AND c.locale=:locale AND c.format=:format AND c.recipe=:recipe
                 AND c.url=:url AND c.title=:title AND c.description=:description AND c.cta=:cta AND c.script=:script
+                AND c.branding->>'voice_preset' IS NOT DISTINCT FROM :voice_preset
             LIMIT 1
         """), dict(campaign)).scalar()
         if duplicate is not None:

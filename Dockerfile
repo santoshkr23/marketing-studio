@@ -21,9 +21,10 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright ARTIFACTS_DIR=/data CHROMIUM_PATH=/
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium ffmpeg espeak-ng fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir piper-tts==1.9.0 \
     && playwright install ffmpeg && chmod -R a+rX /opt/playwright
 COPY --from=renderer-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=renderer-deps --chown=studio:studio /src/renderer/node_modules /app/renderer/node_modules
-COPY renderer/index.jsx /app/renderer/
+COPY renderer/*.jsx /app/renderer/
 USER studio
 CMD ["celery", "-A", "studio.jobs", "worker", "-Q", "render", "--concurrency=1", "--loglevel=WARNING"]

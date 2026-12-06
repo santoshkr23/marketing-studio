@@ -58,3 +58,9 @@ Add the corresponding credential path per profile, for example `"credentials": {
 A missing credential blocks a live integration test. The destination records the remote response ID on success. Uncertain outcomes stay in **Needs review** and are never automatically sent again. Review live quota, privacy, video restrictions, and app permissions using test accounts before production use.
 
 Community posts and backlink outreach are reviewed text exports. The studio does not post to Reddit or send outreach messages. Use the target community's guidelines and disclose affiliation when submitting manually.
+
+### Voice choices in Create and Review
+
+Choose a campaign language first. **English · Piper** runs in the render worker without an API key. Its first use downloads and verifies the pinned LJSpeech voice model from [Piper voices](https://huggingface.co/rhasspy/piper-voices/tree/b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25/en/en_US/ljspeech/medium) and caches it in the artifact volume. **Cloned English** and **Cloned Hinglish** use the private voice-clone service documented above. For Hinglish, select Hindi and write mixed-language scripts in Devanagari when it improves pronunciation.
+
+**Japanese · VOICEVOX** uses the local VOICEVOX CPU service. Start it with `docker compose --profile local-render --profile japanese-voice up -d` or set `VOICEVOX_BASE_URL` to a reachable private engine. The included Compose service does not expose its port to the host. The first pull is large. This preset uses 四国めたん and adds voice credit in the video outro. Follow the [engine and speaker terms](https://voicevox.hiroshiba.jp/term/) when distributing videos.

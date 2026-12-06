@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import wave
@@ -15,6 +16,7 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 from .profiles import DEFAULT
+from .voices import VoiceConfigurationError, japanese_speech, piper_model, voice_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(os.getenv("ARTIFACTS_DIR", "/data")).resolve()
@@ -27,16 +29,6 @@ def run(*args, cwd=None, timeout=60):
 
 def ffmpeg(*args):
     run("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args)
-
-
-class VoiceConfigurationError(ValueError):
-    """A voice cannot run with the configured provider settings."""
-
-
-def voice_settings(branding, locale):
-    overrides = branding.get("voice_overrides", {})
-    language = locale.lower().split("-")[0]
-    return {**branding, **overrides.get(locale.lower(), overrides.get(language, {}))}
 
 
 def speak(text, locale, destination, work, branding):
@@ -52,6 +44,15 @@ def speak(text, locale, destination, work, branding):
             "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi",
             "-i", "flite=textfile=speech.txt:voice=slt", str(destination), cwd=work
         )
+    elif provider == "piper":
+        if locale.lower().split("-")[0] != "en":
+            raise VoiceConfigurationError("This Piper voice supports English.")
+        model = piper_model(ARTIFACTS / ".voices" / "piper-ljspeech")
+        run(sys.executable, "-m", "piper", "-m", str(model), "-i", str(source), "-f", str(destination))
+    elif provider == "voicevox":
+        if locale.lower().split("-")[0] != "ja":
+            raise VoiceConfigurationError("This VOICEVOX voice supports Japanese.")
+        japanese_speech(text, destination)
     elif provider in {"openai-compatible", "hinglish"}:
         is_clone = provider == "hinglish"
         key = os.getenv("HINGLISH_API_KEY" if is_clone else "TTS_API_KEY")
@@ -135,7 +136,7 @@ def capture(item, work, public, seconds, cues):
     if not is_site_url(item["url"]):
         raise ValueError("Unexpected capture origin")
     portrait = item["format"] == "portrait"
-    viewport = {"width": 520, "height": 680} if portrait else {"width": 1120, "height": 720}
+    viewport = {"width": 540, "height": 960} if portrait else {"width": 1280, "height": 720}
     domains = {site.netloc, "cdn.jsdelivr.net", "cdnjs.cloudflare.com", "fonts.googleapis.com",
                "fonts.gstatic.com"}
     relay = httpx.Client(timeout=15) if os.getenv("CAPTURE_CA_RELAY") == "1" else nullcontext()
@@ -201,13 +202,13 @@ def capture(item, work, public, seconds, cues):
                 run_button.wait_for()
                 if portrait:
                     page.wait_for_timeout(850)
-                run_button.scroll_into_view_if_needed()
+                run_button.evaluate("element => element.scrollIntoView({block: 'center'})")
                 highlight(run_button)
                 page.wait_for_timeout(max(350, int((conversion - (time.monotonic() - page_started - offset)) * 1000)))
                 run_button.click()
                 save = page.locator('[data-act="save"]').first
                 save.wait_for()
-                save.scroll_into_view_if_needed()
+                save.evaluate("element => element.scrollIntoView({block: 'center'})")
                 highlight(save)
                 page.wait_for_timeout(450)
                 with page.expect_download() as event:
@@ -266,7 +267,7 @@ def render(item, job_id, stage):
         public.mkdir()
         stage("voiceover")
         branding = {**DEFAULT, **item.get("branding", {})}
-        graphic = item["recipe"] == "graphic"
+        graphic = item["recipe"] in {"graphic", "animation"}
         cues, duration = voiceover(item["script"].splitlines(), item["locale"], work, public,
                                   {**branding, "demo_timing": item["recipe"] == "jpg"})
         if not graphic:
@@ -276,10 +277,11 @@ def render(item, job_id, stage):
         props = work / "props.json"
         props.write_text(json.dumps({
             "title": item["title"], "cta": item["cta"], "locale": item["locale"],
-            "portrait": item["format"] == "portrait", "cues": cues, "duration": duration, "recipe": item["recipe"],
+            "portrait": item["format"] == "portrait", "cues": cues, "duration": duration, "recipe": item["recipe"], "preview": False,
             "brand": branding["name"], "accent": branding["accent"], "graphic": graphic,
+            "voiceCredit": "VOICEVOX: 四国めたん" if voice_settings(branding, item["locale"]).get("tts_provider") == "voicevox" else "",
             "destination": urlsplit(branding.get("website") or branding.get("youtube", "")).netloc
-                if not graphic else "",
+                if item["recipe"] != "graphic" else "",
         }))
         renderer = ROOT / "renderer"
         run(str(renderer / "node_modules/.bin/remotion"), "render", "index.jsx", "Campaign",

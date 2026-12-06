@@ -21,6 +21,9 @@ def generate(kind, locale, brief, source, profile):
                     "testimonials, affiliations, or links. Translate idiomatically for the locale. "
                     "For community drafts disclose affiliation and respect supplied rules. For outreach, write a personal "
                     "draft for a single recipient. For video use 1-12 caption lines of at most 125 characters. "
+                    "For story, write exactly three caption lines of at most 125 characters in the body. "
+                    "Set up a relatable problem, show the product solving it, then show the payoff. "
+                    "Use plain spoken sentences without scene directions or numbered prefixes. "
                     "Return a JSON object with title, description, cta, and body. No Markdown wrapping.")},
                 {"role": "user", "content": json.dumps({"business": profile["name"], "website": profile.get("website"),
                     "format": kind, "locale": locale, "brief": brief, "source": source}, ensure_ascii=False)},
