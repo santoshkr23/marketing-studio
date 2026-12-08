@@ -25,6 +25,8 @@ To use the cloned English voice for English campaigns while keeping your existin
 
 Set `HINGLISH_BASE_URL` and `HINGLISH_API_KEY` in the deployment environment and recreate the render worker. The English style uses the upstream clone's `refs/english.wav`. It reports a voice configuration error if the private service settings are missing. Review a completed video and click **Re-render** to queue a new unapproved copy with the latest profile settings.
 
+On a small GPU, set `HINGLISH_WARM=1` so the service loads the model once at startup instead of per request; otherwise each request reloads it and exceeds the studio's time limit. To run the service on a free Colab T4, open `integrations/colab_voice_service.ipynb` in Colab: it starts the warm service behind a Cloudflare quick tunnel and prints the `HINGLISH_BASE_URL` to set on the server. The tunnel address changes each session.
+
 The adapter invokes the upstream CLI per caption and serializes GPU calls. It returns HTTP 503 while busy. For sustained volume, run a persistent compatible service with warm model weights. The source checkout and the adapter contract were checked. This Cloud instance lacks the provisioned GPU and model runtime for a live cloned-voice acceptance test.
 
 ## Analytics and web research
