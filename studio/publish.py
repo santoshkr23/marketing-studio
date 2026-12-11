@@ -15,6 +15,39 @@ from .metrics import connection, google_token
 PLATFORMS = ("youtube", "facebook", "instagram", "pinterest")
 
 
+DEFAULT_HASHTAGS = {"pdf-tools": ["#PDFTool4U", "#PDF", "#FreePDFTools"]}
+
+
+ACRONYMS = {"pdf", "jpg", "jpeg", "png", "ocr", "html", "docx", "xlsx", "pptx", "svg", "tiff", "gif", "heic", "webp", "csv", "txt"}
+
+
+def hashtag(slug):
+    """jpg-to-pdf -> #JPGtoPDF, merge-pdf -> #MergePDF."""
+    parts = [part for part in re.split(r"[^0-9A-Za-z]+", slug) if part]
+    tag = "".join(part.upper() if part.lower() in ACRONYMS else "to" if part.lower() == "to"
+                  else part[:1].upper() + part[1:] for part in parts)
+    return "#" + tag if tag else ""
+
+
+def social_text(item, profile, platform):
+    """Caption used for every destination: description, call to action, link and hashtags."""
+    tags = list(profile.get("hashtags") or DEFAULT_HASHTAGS.get(profile.get("discovery"), []))
+    slug_tag = hashtag(item.get("slug", ""))
+    if slug_tag and slug_tag.lower() not in {tag.lower() for tag in tags}:
+        tags.insert(1, slug_tag)
+    if platform == "youtube" and item.get("format") == "portrait":
+        tags.append("#Shorts")
+    lines = [item["description"]]
+    if item.get("cta") and item["cta"] != item["description"]:
+        lines.append(item["cta"])
+    if item.get("url") and platform != "instagram":
+        lines.append(item["url"])
+    elif item.get("url"):
+        lines.append("Link in bio")
+    lines.append(" ".join(dict.fromkeys(tag for tag in tags if tag)))
+    return "\n\n".join(line for line in lines if line)
+
+
 def file_token(job_id, expiry, key):
     payload = f"{job_id}:{expiry}".encode()
     return hmac.new(key.encode(), payload, hashlib.sha256).hexdigest()
@@ -24,7 +57,7 @@ def asset_root():
     return Path(os.getenv("ARTIFACTS_DIR", "/data")).resolve()
 
 
-def youtube(client, record, credentials, file):
+def youtube(client, record, credentials, file, privacy="private"):
     key = google_token(client, credentials)
     headers = {"Authorization": f"Bearer {key}"}
     result = client.get("https://www.googleapis.com/youtube/v3/channels",
@@ -39,7 +72,7 @@ def youtube(client, record, credentials, file):
                                     "X-Upload-Content-Length": str(file.stat().st_size)},
                            json={"snippet": {"title": record["title"], "description": record["description"],
                                              "defaultLanguage": record["locale"], "categoryId": "27"},
-                                 "status": {"privacyStatus": "private",
+                                 "status": {"privacyStatus": privacy,
                                             "selfDeclaredMadeForKids": credentials["made_for_kids"]}})
     response.raise_for_status()
     location = urlsplit(response.headers["location"])
@@ -119,13 +152,17 @@ def pinterest(client, item, config, file):
 
 def send(platform, item, profile):
     config = connection(profile, platform)
+    item = {**item, "description": social_text(item, profile, platform)}
     directory = asset_root() / str(item["job_id"])
     file = directory / ("pin.png" if platform == "pinterest" else "campaign.mp4")
     if not file.is_file():
         raise FileNotFoundError("Required asset is unavailable")
     with httpx.Client(timeout=60) as client:
         if platform == "youtube":
-            return youtube(client, item, config, file)
+            privacy = profile.get("youtube_privacy", "private")
+            if privacy not in {"private", "unlisted", "public"}:
+                raise ValueError("youtube_privacy must be private, unlisted or public")
+            return youtube(client, item, config, file, privacy)
         if platform == "facebook":
             return facebook(client, item, config, file)
         if platform == "instagram":

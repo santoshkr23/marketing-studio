@@ -205,7 +205,34 @@ def approve(job_id: UUID):
         """), {"id": job_id})
         if not result.rowcount:
             raise HTTPException(409, "A completed render is required for approval")
-    return {"ok": True}
+        queued = auto_publish(conn, job_id)
+    return {"ok": True, "queued": queued}
+
+
+def auto_publish(conn, job_id):
+    """Queue every configured destination when the profile sets "auto_publish": true."""
+    from .publish import PLATFORMS, asset_root
+    job = conn.execute(text("""
+        SELECT jobs.profile, content.format FROM jobs JOIN content ON content.id=jobs.content_id WHERE jobs.id=:id
+    """), {"id": job_id}).mappings().first()
+    profile = get_profile(job["profile"])
+    if not profile.get("auto_publish"):
+        return []
+    queued = []
+    for platform in PLATFORMS:
+        if platform not in profile.get("credentials", {}):
+            continue
+        if platform == "instagram" and job["format"] != "portrait":
+            continue
+        filename = "pin.png" if platform == "pinterest" else "campaign.mp4"
+        if not (asset_root() / str(job_id) / filename).is_file():
+            continue
+        if conn.execute(text("""
+            INSERT INTO publications (id, job_id, platform) VALUES (:id,:job,:platform)
+            ON CONFLICT (job_id, platform) DO NOTHING RETURNING id
+        """), {"id": uuid4(), "job": job_id, "platform": platform}).scalar():
+            queued.append(platform)
+    return queued
 
 
 @app.get("/api/jobs/{job_id}/files/{kind}", dependencies=[Depends(protect)])

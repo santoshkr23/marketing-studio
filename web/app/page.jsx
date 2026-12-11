@@ -242,7 +242,7 @@ export default function Studio() {
               {(['graphic', 'animation'].includes(selectedJob.recipe) ? ['video', 'captions', 'pin'] : ['video', 'captions', 'recording', 'pin']).map(kind => <a className="button" key={kind} download href={`/api/jobs/${review}/files/${kind}`}>Download {kind}</a>)}
 
               {selectedJob.dismissed_at ? <span className="status">Dismissed</span> : selectedJob.approved_at ? <span className="status succeeded">Approved</span> :
-                <button className="primary" disabled={busy} onClick={() => act(() => request(`/jobs/${review}/approve`, {}), 'Video approved for release.')}>Approve video</button>}
+                <button className="primary" disabled={busy} onClick={() => act(() => request(`/jobs/${review}/approve`, {}), 'Video approved. Connected accounts with auto-publish on are queued below.')}>Approve video</button>}
               {selectedJob.automated && !selectedJob.approved_at && !selectedJob.dismissed_at && <button disabled={busy}
                 onClick={() => act(() => request(`/jobs/${review}/dismiss`, {}), 'Campaign dismissed.')}>Dismiss video</button>}
             </div>

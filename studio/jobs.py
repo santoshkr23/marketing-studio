@@ -121,7 +121,7 @@ def publish_one():
             WHERE state='publishing' AND started_at < now() - interval '15 minutes'
         """))
         row = conn.execute(text("""
-            SELECT p.id, p.job_id, p.platform, j.profile, c.title, c.description, c.locale, c.url
+            SELECT p.id, p.job_id, p.platform, j.profile, c.title, c.description, c.locale, c.url, c.slug, c.cta, c.format
             FROM publications p JOIN jobs j ON j.id=p.job_id JOIN content c ON j.content_id=c.id
             WHERE p.state='queued' AND j.state='succeeded' AND j.approved_at IS NOT NULL
             ORDER BY p.created_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED

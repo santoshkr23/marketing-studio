@@ -55,6 +55,9 @@ Add a named entry to `profiles.json`. Use a stable key such as `my-tutorial-chan
 | `name`, `accent`, `youtube` | Business name, hex accent, and intended YouTube channel URL. |
 | `tts_provider`, `tts_voice`, `voice_style` | Optional overrides for the default speech provider and voice. |
 | `credentials` | Provider names mapped to read-only credential file paths. |
+| `auto_publish` | `true` queues every destination in `credentials` as soon as you approve a video. |
+| `hashtags` | Hashtags added to every caption, e.g. `["#PDFTool4U", "#PDF"]`. A tag for the tool (e.g. `#JPGtoPDF`) and `#Shorts` for vertical YouTube videos are added automatically. |
+| `youtube_privacy` | `private` (default), `unlisted` or `public`. |
 | `ga4_property`, `search_console_property` | Analytics identifiers for that profile. |
 
 Web capture accepts routes from the configured site's catalog and skips cross-origin navigation. Generic websites receive a page-tour recording. Adding file upload and conversion interactions for another tool requires a reviewed Playwright recipe. The generic discovery adapter accepts a URL-set sitemap at `/sitemap.xml`; sitemap indexes and sites that require authenticated browsing need their own adapter.

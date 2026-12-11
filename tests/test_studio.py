@@ -11,7 +11,7 @@ from studio.discovery import parse_catalog
 from studio.editorial import page_audit
 from studio.media import timestamp
 from studio.profiles import profile_map, public_profiles
-from studio.publish import file_token, youtube
+from studio.publish import file_token, hashtag, social_text, youtube
 
 
 def test_discovery_uses_home_metadata_and_sitemap():
@@ -166,3 +166,15 @@ def test_social_requests_are_bound_to_the_configured_destination(monkeypatch, tm
         assert facebook(client, item, config, asset) == "facebook"
         assert instagram(client, item, config) == "reel"
     assert len(seen) == 5
+
+
+def test_social_text_adds_link_and_hashtags():
+    item = {"description": "Open the JPG to PDF tool.", "cta": "Try it free", "url": "https://pdftool4u.com/jpg-to-pdf/",
+            "slug": "jpg-to-pdf", "format": "portrait"}
+    profile = {"discovery": "pdf-tools"}
+    assert hashtag("merge-pdf") == "#MergePDF"
+    youtube_text = social_text(item, profile, "youtube")
+    assert "https://pdftool4u.com/jpg-to-pdf/" in youtube_text
+    assert youtube_text.endswith("#PDFTool4U #JPGtoPDF #PDF #FreePDFTools #Shorts")
+    instagram_text = social_text(item, {"hashtags": ["#Travel"]}, "instagram")
+    assert "https://" not in instagram_text and instagram_text.endswith("#Travel #JPGtoPDF")
